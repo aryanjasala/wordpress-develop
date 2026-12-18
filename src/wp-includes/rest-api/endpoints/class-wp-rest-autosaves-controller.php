@@ -269,7 +269,17 @@ class WP_REST_Autosaves_Controller extends WP_REST_Revisions_Controller {
 
 			wp_after_insert_post( $autosave_id, true, $post );
 		} else {
-			$autosave_id = $this->create_post_autosave( (array) $prepared_post, (array) $request->get_param( 'meta' ) );
+			$request_meta = (array) $request->get_param( 'meta' );
+			$meta         = array();
+
+			// The request is keyed by REST name, while create_post_autosave() reads meta keys.
+			foreach ( $this->get_revisioned_meta_rest_names( $post->post_type ) as $meta_key => $rest_name ) {
+				if ( array_key_exists( $rest_name, $request_meta ) ) {
+					$meta[ $meta_key ] = $request_meta[ $rest_name ];
+				}
+			}
+
+			$autosave_id = $this->create_post_autosave( (array) $prepared_post, $meta );
 		}
 
 		if ( is_wp_error( $autosave_id ) ) {
@@ -402,27 +412,44 @@ class WP_REST_Autosaves_Controller extends WP_REST_Revisions_Controller {
 			return array();
 		}
 
-		$registered_keys = array_merge(
-			get_registered_meta_keys( 'post' ),
-			get_registered_meta_keys( 'post', $post->post_type )
-		);
-
 		$revisioned_meta = array();
 
-		foreach ( wp_post_revision_meta_keys( $post->post_type ) as $meta_key ) {
-			if ( ! is_string( $meta_key ) || empty( $registered_keys[ $meta_key ]['show_in_rest'] ) ) {
-				continue;
-			}
-
-			$show_in_rest = $registered_keys[ $meta_key ]['show_in_rest'];
-			$rest_name    = is_array( $show_in_rest ) && ! empty( $show_in_rest['name'] ) && is_string( $show_in_rest['name'] ) ? $show_in_rest['name'] : $meta_key;
-
+		foreach ( $this->get_revisioned_meta_rest_names( $post->post_type ) as $rest_name ) {
 			if ( array_key_exists( $rest_name, $meta ) ) {
 				$revisioned_meta[ $rest_name ] = $meta[ $rest_name ];
 			}
 		}
 
 		return $revisioned_meta;
+	}
+
+	/**
+	 * Gets the REST names of the revisioned meta keys of a post type.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param string $post_type Post type.
+	 * @return array<string, string> REST field names keyed by meta key.
+	 */
+	private function get_revisioned_meta_rest_names( $post_type ) {
+		$registered_keys = array_merge(
+			get_registered_meta_keys( 'post' ),
+			get_registered_meta_keys( 'post', $post_type )
+		);
+
+		$rest_names = array();
+
+		foreach ( wp_post_revision_meta_keys( $post_type ) as $meta_key ) {
+			if ( ! is_string( $meta_key ) || empty( $registered_keys[ $meta_key ]['show_in_rest'] ) ) {
+				continue;
+			}
+
+			$show_in_rest = $registered_keys[ $meta_key ]['show_in_rest'];
+
+			$rest_names[ $meta_key ] = is_array( $show_in_rest ) && ! empty( $show_in_rest['name'] ) && is_string( $show_in_rest['name'] ) ? $show_in_rest['name'] : $meta_key;
+		}
+
+		return $rest_names;
 	}
 
 	/**

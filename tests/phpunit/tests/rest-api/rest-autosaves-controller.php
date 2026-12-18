@@ -769,6 +769,47 @@ class WP_Test_REST_Autosaves_Controller extends WP_Test_REST_Post_Type_Controlle
 	}
 
 	/**
+	 * Ensure that an autosave of a published post stores revisioned meta sent under its REST name.
+	 *
+	 * @ticket 67075
+	 *
+	 * @covers WP_REST_Autosaves_Controller::create_item
+	 */
+	public function test_create_item_for_published_post_saves_revisioned_meta_by_rest_name(): void {
+		register_post_meta(
+			'post',
+			'book_notes',
+			array(
+				'show_in_rest'      => array( 'name' => 'notes' ),
+				'single'            => true,
+				'type'              => 'string',
+				'revisions_enabled' => true,
+			)
+		);
+		update_post_meta( self::$post_id, 'book_notes', 'Published notes.' );
+
+		wp_set_current_user( self::$editor_id );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/posts/' . self::$post_id . '/autosaves' );
+		$request->add_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'content' => 'Autosaved content.',
+					'meta'    => array( 'notes' => 'Autosaved notes.' ),
+				)
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), 'The autosave request should succeed.' );
+		$this->assertNotSame( self::$post_id, $data['id'], 'An autosave revision should be created for a published post.' );
+		$this->assertSame( 'Autosaved notes.', get_post_meta( $data['id'], 'book_notes', true ), 'Revisioned meta should be stored on the autosave by its REST name.' );
+		$this->assertSame( 'Published notes.', get_post_meta( self::$post_id, 'book_notes', true ), 'The published post should keep its meta.' );
+	}
+
+	/**
 	 * Registers a revisioned meta key on posts.
 	 *
 	 * Footnotes are not used, since their registration depends on the
