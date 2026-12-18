@@ -221,6 +221,21 @@ class Tests_Abilities_API_WpRegisterCoreSettingsUpdateAbility extends WP_Abiliti
 	}
 
 	/**
+	 * Removes the translation file a test writes, and restores the language of the request.
+	 *
+	 * @since 7.3.0
+	 */
+	public function tear_down(): void {
+		if ( file_exists( WP_LANG_DIR . '/fr_FR.mo' ) ) {
+			unlink( WP_LANG_DIR . '/fr_FR.mo' );
+			unset( $_GET['_locale'], $_SERVER['HTTP_ACCEPT'] );
+			load_default_textdomain();
+		}
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Runs the ability with the given `data`.
 	 *
 	 * @param array<string|int, mixed> $data The settings to update.
@@ -1253,6 +1268,86 @@ class Tests_Abilities_API_WpRegisterCoreSettingsUpdateAbility extends WP_Abiliti
 			'show_on_front'          => array( 'show_on_front', 'page', '"posts"' ),
 			'default_ping_status'    => array( 'default_ping_status', 'closed', '"open"' ),
 			'default_comment_status' => array( 'default_comment_status', 'closed', '"open"' ),
+		);
+	}
+
+	/**
+	 * A null value resets a setting to its default in the site language, also when the request
+	 * uses the language of the user.
+	 *
+	 * @ticket 67130
+	 *
+	 * @since 7.3.0
+	 *
+	 * @covers ::register_initial_settings
+	 *
+	 * @dataProvider data_settings_with_a_translated_default
+	 *
+	 * @param string $name   The exposed setting name, which is also the option name.
+	 * @param mixed  $value  A valid value other than the default.
+	 * @param string $output The expected output value after the reset as JSON.
+	 */
+	public function test_null_resets_a_setting_to_its_default_in_the_site_language( string $name, $value, string $output ): void {
+		update_option( $name, $value );
+		$this->become_admin();
+		$expected = $this->expected_after_null( $name );
+
+		// A translation of the defaults in the user language, which has no language pack.
+		$mo = new MO();
+		$mo->set_header( 'Language', 'fr_FR' );
+		$mo->add_entry(
+			new Translation_Entry(
+				array(
+					'singular'     => 'F j, Y',
+					'translations' => array( 'j F Y' ),
+				)
+			)
+		);
+		$mo->add_entry(
+			new Translation_Entry(
+				array(
+					'singular'     => 'g:i a',
+					'translations' => array( 'H:i' ),
+				)
+			)
+		);
+		$mo->add_entry(
+			new Translation_Entry(
+				array(
+					'singular'     => '1',
+					'context'      => 'start of week',
+					'translations' => array( '6' ),
+				)
+			)
+		);
+		$mo->export_to_file( WP_LANG_DIR . '/fr_FR.mo' );
+		update_user_meta( self::$admin_id, 'locale', 'fr_FR' );
+
+		// A request that asks for the user language, as the block editor sends it.
+		$_GET['_locale']        = 'user';
+		$_SERVER['HTTP_ACCEPT'] = 'application/json';
+		load_default_textdomain();
+
+		// The settings register in that request, then the abilities.
+		register_initial_settings();
+		$this->register_ability();
+		$result = $this->update( array( $name => null ) );
+
+		$this->assertSame( 'fr_FR', determine_locale(), 'The request should use the language of the user.' );
+		$this->assertSame( '{"' . $name . '":' . $output . '}', wp_json_encode( $result ), 'The output should show the default in the site language.' );
+		$this->assertSameSetsWithIndex( $expected, $this->snapshot(), 'The row of the named setting should hold its default in the site language.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: mixed, 2: string}> Settings, a value other than the default, and the default as JSON.
+	 */
+	public static function data_settings_with_a_translated_default(): array {
+		return array(
+			'date_format'   => array( 'date_format', 'Y-m-d', '"F j, Y"' ),
+			'time_format'   => array( 'time_format', 'H:i:s', '"g:i a"' ),
+			'start_of_week' => array( 'start_of_week', 3, '1' ),
 		);
 	}
 
