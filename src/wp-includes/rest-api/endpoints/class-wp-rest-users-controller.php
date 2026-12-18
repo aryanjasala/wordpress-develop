@@ -662,15 +662,18 @@ class WP_REST_Users_Controller extends WP_REST_Controller {
 			}
 
 			$user->ID = $user_id;
-			$user_id  = wp_update_user( wp_slash( (array) $user ) );
+			$result   = wp_update_user( wp_slash( (array) $user ) );
 
-			if ( is_wp_error( $user_id ) ) {
-				return $user_id;
+			if ( ! is_wp_error( $result ) ) {
+				$result = add_user_to_blog( get_site()->id, $user_id, '' );
 			}
 
-			$result = add_user_to_blog( get_site()->id, $user_id, '' );
 			if ( is_wp_error( $result ) ) {
-				return $result;
+				// Remove the network user created above, so a failed request leaves no user behind.
+				require_once ABSPATH . 'wp-admin/includes/ms.php';
+				wpmu_delete_user( $user_id );
+
+				return $this->prepare_user_save_error( $result, $request );
 			}
 		} else {
 			$user_id = wp_insert_user( wp_slash( (array) $user ) );
@@ -1338,9 +1341,9 @@ class WP_REST_Users_Controller extends WP_REST_Controller {
 	/**
 	 * Prepares an error from saving a user for the response.
 	 *
-	 * An empty user nicename comes from the slug, or from the username when no slug
-	 * is sent, so it is reported as an invalid parameter with a 400 status. Other
-	 * errors are returned as they are.
+	 * An empty or too long user nicename comes from the slug, or from the username
+	 * when no slug is sent, so it is reported as an invalid parameter with a 400
+	 * status. Other errors are returned as they are.
 	 *
 	 * @since 7.3.0
 	 *
@@ -1349,7 +1352,7 @@ class WP_REST_Users_Controller extends WP_REST_Controller {
 	 * @return WP_Error The error to return.
 	 */
 	protected function prepare_user_save_error( $error, $request ) {
-		if ( 'empty_user_nicename' !== $error->get_error_code() ) {
+		if ( ! in_array( $error->get_error_code(), array( 'empty_user_nicename', 'user_nicename_too_long' ), true ) ) {
 			return $error;
 		}
 

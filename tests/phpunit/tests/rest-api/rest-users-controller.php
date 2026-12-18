@@ -1584,6 +1584,37 @@ class WP_Test_REST_Users_Controller extends WP_Test_REST_Controller_Testcase {
 		$this->assertFalse( username_exists( 'testuser' ), 'The user should not be created.' );
 	}
 
+	/**
+	 * Ensure that creating a user with a slug longer than 50 characters returns a 400 error and creates no user.
+	 *
+	 * @ticket 67109
+	 *
+	 * @covers WP_REST_Users_Controller::create_item
+	 */
+	public function test_create_item_slug_too_long() {
+		$this->allow_user_to_manage_multisite();
+		wp_set_current_user( self::$user );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/users' );
+		$request->set_body_params(
+			array(
+				'username' => 'testuser',
+				'slug'     => str_repeat( 'a', 51 ),
+				'email'    => 'test@example.com',
+				'password' => 'testpassword',
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertErrorResponse( 'rest_invalid_param', $response, 400 );
+		$this->assertSame(
+			array( 'slug' ),
+			array_keys( $response->get_data()['data']['params'] ),
+			'The error for a long slug should name the slug parameter.'
+		);
+		$this->assertFalse( username_exists( 'testuser' ), 'A user with a long slug should not be created.' );
+	}
+
 	public function get_illegal_user_logins() {
 		return array( 'nope' );
 	}
@@ -2127,6 +2158,39 @@ class WP_Test_REST_Users_Controller extends WP_Test_REST_Controller_Testcase {
 			'The error should name the slug parameter.'
 		);
 		$this->assertSame( 'test-json-user', get_userdata( $user_id )->user_nicename, 'The slug should not change.' );
+	}
+
+	/**
+	 * Ensure that updating a user with a slug longer than 50 characters returns a 400 error.
+	 *
+	 * @ticket 67109
+	 *
+	 * @covers WP_REST_Users_Controller::update_item
+	 */
+	public function test_update_item_slug_too_long() {
+		$user_id = self::factory()->user->create(
+			array(
+				'user_login'    => 'test_json_user',
+				'user_email'    => 'testjson@example.com',
+				'user_nicename' => 'test-json-user',
+			)
+		);
+
+		$this->allow_user_to_manage_multisite();
+
+		wp_set_current_user( self::$user );
+
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/users/' . $user_id );
+		$request->set_param( 'slug', str_repeat( 'a', 51 ) );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertErrorResponse( 'rest_invalid_param', $response, 400 );
+		$this->assertSame(
+			array( 'slug' ),
+			array_keys( $response->get_data()['data']['params'] ),
+			'The error for a long slug on update should name the slug parameter.'
+		);
+		$this->assertSame( 'test-json-user', get_userdata( $user_id )->user_nicename, 'A long slug should not be saved.' );
 	}
 
 	public function test_json_update_user() {
