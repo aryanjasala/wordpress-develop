@@ -21,6 +21,13 @@ class WP_Test_REST_Schema_Initialization extends WP_Test_REST_TestCase {
 		// Ensure client-side media processing is enabled so the sideload route is registered.
 		add_filter( 'wp_client_side_media_processing_enabled', '__return_true' );
 
+		/*
+		 * Generate the same fixture whether this test runs alone or in the full suite. Without this, the
+		 * registered meta keys and Application Passwords depend on the tests that ran before it.
+		 */
+		$this->unregister_all_meta_keys();
+		add_filter( 'wp_is_application_passwords_available', '__return_true' );
+
 		/** @var WP_REST_Server $wp_rest_server */
 		global $wp_rest_server;
 		$wp_rest_server = new Spy_REST_Server();
